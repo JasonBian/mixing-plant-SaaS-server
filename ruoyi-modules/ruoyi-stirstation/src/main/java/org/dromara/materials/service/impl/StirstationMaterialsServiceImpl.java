@@ -1,13 +1,16 @@
 package org.dromara.materials.service.impl;
 
+import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.MapstructUtils;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 import org.dromara.common.mybatis.core.page.PageQuery;
+import org.dromara.common.tenant.helper.TenantHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.dromara.materials.domain.bo.StirstationMaterialsBo;
 import org.dromara.materials.domain.vo.StirstationMaterialsVo;
@@ -30,6 +33,7 @@ import java.util.Collection;
 public class StirstationMaterialsServiceImpl implements IStirstationMaterialsService {
 
     private final StirstationMaterialsMapper baseMapper;
+    private final JdbcTemplate jdbcTemplate;
 
     /**
      * 查询材料管理
@@ -124,8 +128,22 @@ public class StirstationMaterialsServiceImpl implements IStirstationMaterialsSer
      */
     @Override
     public Boolean deleteWithValidByIds(Collection<Long> ids, Boolean isValid) {
-        if(isValid){
-            //TODO 做一些业务上的校验,判断是否需要校验
+        if (isValid && ids != null && !ids.isEmpty()) {
+            String tenantId = TenantHelper.getTenantId();
+            for (Long id : ids) {
+                Long refs = jdbcTemplate.queryForObject("""
+                    SELECT
+                      (SELECT COUNT(*) FROM asphalt_mes_stock WHERE tenant_id=? AND material_id=?) +
+                      (SELECT COUNT(*) FROM asphalt_mes_inbound WHERE tenant_id=? AND material_id=?) +
+                      (SELECT COUNT(*) FROM asphalt_mes_stocktake WHERE tenant_id=? AND material_id=?) +
+                      (SELECT COUNT(*) FROM asphalt_mes_recipe r
+                         JOIN JSON_TABLE(r.components, '$[*]' COLUMNS (material_id BIGINT PATH '$.materialId')) c
+                       WHERE r.tenant_id=? AND c.material_id=?)
+                    """, Long.class, tenantId, id, tenantId, id, tenantId, id, tenantId, id);
+                if (refs != null && refs > 0) {
+                    throw new ServiceException("原料已被配合比、库存流水、来料磅单或盘库记录引用，禁止删除");
+                }
+            }
         }
         return baseMapper.deleteBatchIds(ids) > 0;
     }

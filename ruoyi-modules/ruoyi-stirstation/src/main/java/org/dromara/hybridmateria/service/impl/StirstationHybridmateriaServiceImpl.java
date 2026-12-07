@@ -1,13 +1,16 @@
 package org.dromara.hybridmateria.service.impl;
 
+import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.MapstructUtils;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 import org.dromara.common.mybatis.core.page.PageQuery;
+import org.dromara.common.tenant.helper.TenantHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.dromara.hybridmateria.domain.bo.StirstationHybridmateriaBo;
 import org.dromara.hybridmateria.domain.vo.StirstationHybridmateriaVo;
@@ -30,6 +33,7 @@ import java.util.Collection;
 public class StirstationHybridmateriaServiceImpl implements IStirstationHybridmateriaService {
 
     private final StirstationHybridmateriaMapper baseMapper;
+    private final JdbcTemplate jdbcTemplate;
 
     /**
      * 查询混合料管理
@@ -121,8 +125,18 @@ public class StirstationHybridmateriaServiceImpl implements IStirstationHybridma
      */
     @Override
     public Boolean deleteWithValidByIds(Collection<Long> ids, Boolean isValid) {
-        if(isValid){
-            //TODO 做一些业务上的校验,判断是否需要校验
+        if (isValid && ids != null && !ids.isEmpty()) {
+            String tenantId = TenantHelper.getTenantId();
+            for (Long id : ids) {
+                Long refs = jdbcTemplate.queryForObject("""
+                    SELECT
+                      (SELECT COUNT(*) FROM asphalt_mes_recipe WHERE tenant_id=? AND mix_id=?) +
+                      (SELECT COUNT(*) FROM asphalt_mes_order WHERE tenant_id=? AND mix_id=?)
+                    """, Long.class, tenantId, id, tenantId, id);
+                if (refs != null && refs > 0) {
+                    throw new ServiceException("混合料已被配合比或订单引用，禁止删除");
+                }
+            }
         }
         return baseMapper.deleteBatchIds(ids) > 0;
     }

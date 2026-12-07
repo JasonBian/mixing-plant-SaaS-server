@@ -1,13 +1,16 @@
 package org.dromara.facility.service.impl;
 
+import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.MapstructUtils;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 import org.dromara.common.mybatis.core.page.PageQuery;
+import org.dromara.common.tenant.helper.TenantHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.dromara.facility.domain.bo.StirstationFacilityBo;
 import org.dromara.facility.domain.vo.StirstationFacilityVo;
@@ -30,6 +33,7 @@ import java.util.Collection;
 public class StirstationFacilityServiceImpl implements IStirstationFacilityService {
 
     private final StirstationFacilityMapper baseMapper;
+    private final JdbcTemplate jdbcTemplate;
 
     /**
      * 查询设备管理
@@ -124,8 +128,20 @@ public class StirstationFacilityServiceImpl implements IStirstationFacilityServi
      */
     @Override
     public Boolean deleteWithValidByIds(Collection<Long> ids, Boolean isValid) {
-        if(isValid){
-            //TODO 做一些业务上的校验,判断是否需要校验
+        if (isValid && ids != null && !ids.isEmpty()) {
+            String tenantId = TenantHelper.getTenantId();
+            for (Long id : ids) {
+                Long refs = jdbcTemplate.queryForObject("""
+                    SELECT
+                      (SELECT COUNT(*) FROM asphalt_mes_recipe WHERE tenant_id=? AND facility_id=?) +
+                      (SELECT COUNT(*) FROM asphalt_mes_task WHERE tenant_id=? AND facility_id=?) +
+                      (SELECT COUNT(*) FROM asphalt_mes_inbound WHERE tenant_id=? AND facility_id=?) +
+                      (SELECT COUNT(*) FROM asphalt_mes_device_access WHERE tenant_id=? AND facility_id=?)
+                    """, Long.class, tenantId, id, tenantId, id, tenantId, id, tenantId, id);
+                if (refs != null && refs > 0) {
+                    throw new ServiceException("设备已被配合比、生产任务、来料磅单或采集账号引用，禁止删除");
+                }
+            }
         }
         return baseMapper.deleteBatchIds(ids) > 0;
     }
