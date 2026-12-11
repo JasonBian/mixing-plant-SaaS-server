@@ -1,156 +1,108 @@
-version: '3'
+version: '3.8'
+
+# 使用前请复制 .env.example 为 .env，并运行 script/bin/gen-prod-secrets.sh 填入强密钥。
+# 仅 nginx-web 对外暴露 80/443，数据库、缓存与对象存储仅在内部 mes-net 网络可达。
+
+networks:
+  mes-net:
+    driver: bridge
 
 services:
   mysql:
     image: mysql:8.0.33
-    container_name: mysql
+    container_name: mes-mysql
+    restart: unless-stopped
     environment:
-      # 时区上海
       TZ: Asia/Shanghai
-      # root 密码
-      MYSQL_ROOT_PASSWORD: root
-      # 初始化数据库(后续的初始化sql会在这个库执行)
-      MYSQL_DATABASE: ry-vue
-    ports:
-      - "3306:3306"
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME:-ry-vue}
+      MYSQL_USER: ${DB_USER:-mes_app}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?请设置 DB_PASSWORD}
     volumes:
-      # 数据挂载
       - /docker/mysql/data/:/var/lib/mysql/
-      # 配置挂载
       - /docker/mysql/conf/:/etc/mysql/conf.d/
     command:
-      # 将mysql8.0默认密码策略 修改为 原先 策略 (mysql8.0对其默认策略做了更改 会导致密码无法匹配)
-      --default-authentication-plugin=mysql_native_password
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_general_ci
       --explicit_defaults_for_timestamp=true
       --lower_case_table_names=1
-    privileged: true
-    network_mode: "host"
+    networks:
+      - mes-net
+
+  redis:
+    image: redis:6.2.12
+    container_name: mes-redis
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - /docker/redis/data/:/data:rw
+    command: >
+      redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?请设置 REDIS_PASSWORD}
+    networks:
+      - mes-net
+
+  minio:
+    image: minio/minio:RELEASE.2023-04-13T03-08-07Z
+    container_name: mes-minio
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?请设置 MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?请设置 MINIO_ROOT_PASSWORD}
+    volumes:
+      - /docker/minio/data:/data
+      - /docker/minio/config:/root/.minio/
+    command: server --address ':9000' --console-address ':9001' /data
+    networks:
+      - mes-net
+
+  ruoyi-server1:
+    image: ${MES_SERVER_IMAGE:-asphalt-mes/server:latest}
+    container_name: ruoyi-server1
+    restart: unless-stopped
+    depends_on:
+      - mysql
+      - redis
+    environment:
+      TZ: Asia/Shanghai
+      SERVER_PORT: 8080
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-ry-vue}
+      DB_USER: ${DB_USER:-mes_app}
+      DB_PASSWORD: ${DB_PASSWORD:?请设置 DB_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请设置 REDIS_PASSWORD}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?请设置 JWT_SECRET_KEY}
+      API_DECRYPT_ENABLED: ${API_DECRYPT_ENABLED:-true}
+      API_DECRYPT_PUBLIC_KEY: ${API_DECRYPT_PUBLIC_KEY:?请设置 API_DECRYPT_PUBLIC_KEY}
+      API_DECRYPT_PRIVATE_KEY: ${API_DECRYPT_PRIVATE_KEY:?请设置 API_DECRYPT_PRIVATE_KEY}
+      WEBSOCKET_ALLOWED_ORIGINS: ${WEBSOCKET_ALLOWED_ORIGINS:-https://mes.example.com}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://mes.example.com}
+    volumes:
+      - /docker/server1/logs/:/ruoyi/server/logs/
+      - /docker/server1/temp/:/ruoyi/server/temp/
+    networks:
+      - mes-net
 
   nginx-web:
-    image: nginx:1.23.4
-    container_name: nginx-web
+    image: nginx:1.25-alpine
+    container_name: mes-nginx
+    restart: unless-stopped
+    depends_on:
+      - ruoyi-server1
     environment:
-      # 时区上海
       TZ: Asia/Shanghai
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      # 证书映射
-      - /docker/nginx/cert:/etc/nginx/cert
-      # 配置文件映射
-      - /docker/nginx/conf/nginx.conf:/etc/nginx/nginx.conf
-      # 页面目录
-      - /docker/nginx/html:/usr/share/nginx/html
-      # 日志目录
+      - /docker/nginx/cert:/etc/nginx/cert:ro
+      - /docker/nginx/conf/nginx.conf:/etc/nginx/nginx.conf:ro
+      - /docker/nginx/html:/usr/share/nginx/html:ro
       - /docker/nginx/log:/var/log/nginx
-    privileged: true
-    network_mode: "host"
-
-  redis:
-    image: redis:6.2.12
-    container_name: redis
-    ports:
-      - "6379:6379"
-    environment:
-      # 时区上海
-      TZ: Asia/Shanghai
-    volumes:
-      # 配置文件
-      - /docker/redis/conf:/redis/config:rw
-      # 数据文件
-      - /docker/redis/data/:/redis/data/:rw
-    command: "redis-server /redis/config/redis.conf"
-    privileged: true
-    network_mode: "host"
-
-  minio:
-    image: minio/minio:RELEASE.2023-04-13T03-08-07Z
-    container_name: minio
-    ports:
-      # api 端口
-      - "9000:9000"
-      # 控制台端口
-      - "9001:9001"
-    environment:
-      # 时区上海
-      TZ: Asia/Shanghai
-      # 管理后台用户名
-      MINIO_ROOT_USER: ruoyi
-      # 管理后台密码，最小8个字符
-      MINIO_ROOT_PASSWORD: ruoyi123
-      # https需要指定域名
-      #MINIO_SERVER_URL: "https://xxx.com:9000"
-      #MINIO_BROWSER_REDIRECT_URL: "https://xxx.com:9001"
-      # 开启压缩 on 开启 off 关闭
-      MINIO_COMPRESS: "off"
-      # 扩展名 .pdf,.doc 为空 所有类型均压缩
-      MINIO_COMPRESS_EXTENSIONS: ""
-      # mime 类型 application/pdf 为空 所有类型均压缩
-      MINIO_COMPRESS_MIME_TYPES: ""
-    volumes:
-      # 映射当前目录下的data目录至容器内/data目录
-      - /docker/minio/data:/data
-      # 映射配置目录
-      - /docker/minio/config:/root/.minio/
-    command: server --address ':9000' --console-address ':9001' /data  # 指定容器中的目录 /data
-    privileged: true
-    network_mode: "host"
-
-  ruoyi-server1:
-    image: ruoyi/ruoyi-server:5.2.0
-    container_name: ruoyi-server1
-    environment:
-      # 时区上海
-      TZ: Asia/Shanghai
-      SERVER_PORT: 8080
-    volumes:
-      # 配置文件
-      - /docker/server1/logs/:/ruoyi/server/logs/
-      # skywalking 探针
-#      - /docker/skywalking/agent/:/ruoyi/skywalking/agent
-    privileged: true
-    network_mode: "host"
-
-  ruoyi-server2:
-    image: ruoyi/ruoyi-server:5.2.0
-    container_name: ruoyi-server2
-    environment:
-      # 时区上海
-      TZ: Asia/Shanghai
-      SERVER_PORT: 8081
-    volumes:
-      # 配置文件
-      - /docker/server2/logs/:/ruoyi/server/logs/
-      # skywalking 探针
-#      - /docker/skywalking/agent/:/ruoyi/skywalking/agent
-    privileged: true
-    network_mode: "host"
-
-  ruoyi-monitor-admin:
-    image: ruoyi/ruoyi-monitor-admin:5.2.0
-    container_name: ruoyi-monitor-admin
-    environment:
-      # 时区上海
-      TZ: Asia/Shanghai
-    volumes:
-      # 配置文件
-      - /docker/monitor/logs/:/ruoyi/monitor/logs
-    privileged: true
-    network_mode: "host"
-
-  ruoyi-snailjob-server:
-    image: ruoyi/ruoyi-snailjob-server:5.2.0
-    container_name: ruoyi-snailjob-server
-    environment:
-      # 时区上海
-      TZ: Asia/Shanghai
-    ports:
-      - "8800:8800"
-      - "1788:1788"
-    volumes:
-      - /docker/snailjob/logs/:/ruoyi/snailjob/logs
-    privileged: true
-    network_mode: "host"
+    networks:
+      - mes-net

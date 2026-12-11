@@ -1,11 +1,11 @@
 # 项目相关配置
 ruoyi:
   # 名称
-  name: RuoYi-Vue-Plus
+  name: 沥站智云
   # 版本
   version: ${revision}
   # 版权年份
-  copyrightYear: 2024
+  copyrightYear: 2026
 
 captcha:
   enable: true
@@ -103,8 +103,8 @@ sa-token:
   is-concurrent: true
   # 在多人登录同一账号时，是否共用一个token (为true时所有登录共用一个token, 为false时每次登录新建一个token)
   is-share: false
-  # jwt秘钥
-  jwt-secret-key: abcdefghijklmnopqrstuvwxyz
+  # jwt秘钥（生产环境通过 application-prod.yml 强制由 JWT_SECRET_KEY 注入）
+  jwt-secret-key: ${JWT_SECRET_KEY:dev-only-jwt-secret-change-in-production-32bytes}
 
 # security配置
 security:
@@ -193,16 +193,11 @@ springdoc:
 #    persistAuthorization: true
   info:
     # 标题
-    title: '标题：${ruoyi.name}多租户管理系统_接口文档'
+    title: '标题：${ruoyi.name}沥青搅拌站 MES 接口文档'
     # 描述
-    description: '描述：用于管理集团旗下公司的人员信息,具体包括XXX,XXX模块...'
+    description: '描述：沥青搅拌站多租户 MES 生产、质检、地磅与站场运营管理接口'
     # 版本
     version: '版本号: ${ruoyi.version}'
-    # 作者信息
-    contact:
-      name: Lion Li
-      email: crazylionli@163.com
-      url: https://gitee.com/dromara/RuoYi-Vue-Plus
   components:
     # 鉴权方式配置
     security-schemes:
@@ -210,16 +205,14 @@ springdoc:
         type: APIKEY
         in: HEADER
         name: ${sa-token.token-name}
-  #这里定义了两个分组，可定义多个，也可以不定义
+  #这里定义了分组，可定义多个，也可以不定义
   group-configs:
-    - group: 1.演示模块
-      packages-to-scan: org.dromara.demo
+    - group: 1.沥青站MES模块
+      packages-to-scan: org.dromara.asphaltmes
     - group: 2.通用模块
       packages-to-scan: org.dromara.web
     - group: 3.系统模块
       packages-to-scan: org.dromara.system
-    - group: 4.代码生成模块
-      packages-to-scan: org.dromara.generator
 
 # 防止XSS攻击
 xss:
@@ -228,7 +221,7 @@ xss:
   # 排除链接（多个用逗号分隔）
   excludes: /system/notice
   # 匹配链接
-  urlPatterns: /system/*,/monitor/*,/tool/*
+  urlPatterns: /system/*,/monitor/*,/tool/*,/asphalt-mes/*
 
 # 全局线程池相关配置
 # 如使用JDK21请直接使用虚拟线程 不要开启此配置

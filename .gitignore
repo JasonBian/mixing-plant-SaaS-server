@@ -46,3 +46,6 @@ nbdist/
 !*/build/*.xml
 
 .flattened-pom.xml
+__pycache__/
+*.pyc
+script/docker/.env

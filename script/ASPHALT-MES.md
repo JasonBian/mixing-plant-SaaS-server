@@ -21,8 +21,8 @@
 ## 安装与授权
 
 1. 使用项目现有 JDK 17、RuoYi、MySQL 8 和 Redis。新环境按原项目初始化应用数据库和所启用的工作流、任务调度模块。已有环境部署前核对数据库备份、账号权限和版本。
-2. 在目标应用库执行 [asphalt_mes.sql](sql/asphalt_mes.sql)。脚本创建 MES 表、补齐全新安装所需的三张搅拌站档案表，并登记菜单。已有档案表须具备脚本中使用的同名字段及 tenant_id。随后依次执行 [站场增量迁移](sql/asphalt_mes_station.sql) 和 [设备接口增量迁移](sql/asphalt_mes_device.sql)。部署前核对菜单编号 62000–62043 和 62100–62131 是否与既有菜单兼容。重新执行脚本保留已有数据和授权。
-3. 后端从 server 仓库执行 mvn -pl ruoyi-admin -am -DskipTests package。前端从 UI 仓库安装其既有依赖，执行 npm run build:prod 或按项目开发配置运行 npm run dev。按既有 RuoYi 部署方式设置数据源、Redis、反向代理、HTTPS、验证码和认证参数。
+2. 在目标应用库依次执行 [asphalt_mes.sql](sql/asphalt_mes.sql)、[站场增量迁移](sql/asphalt_mes_station.sql)、[设备接口增量迁移](sql/asphalt_mes_device.sql) 和 [v2 告警与站点配置迁移](sql/asphalt_mes_v2.sql)。基础脚本创建 MES 表、补齐全新安装所需的三张搅拌站档案表并登记菜单，已有档案表须具备脚本中使用的同名字段及 tenant_id。部署前核对菜单编号 62000–62043 和 62100–62131 是否与既有菜单兼容。上述脚本均可幂等重跑，保留已有数据和授权。
+3. 生产部署前运行 `bash script/bin/gen-prod-secrets.sh` 生成强随机密码、JWT 密钥和前后端配套的 RSA-2048 密钥，并按 [docker/.env.example](docker/.env.example) 写入 `script/docker/.env` 及前端 `.env.production.local`。后端从 server 仓库执行 `mvn -Pprod -pl ruoyi-admin -am -DskipTests package`（务必显式指定 `-Pprod`）。前端从 UI 仓库执行 `npm run build:prod`。按 [docker/docker-compose.yml](docker/docker-compose.yml) 与 [docker/nginx/conf/nginx.conf](docker/nginx/conf/nginx.conf) 配置 HTTPS 证书、反向代理与内网隔离，并用 [bin/backup-mysql.sh](bin/backup-mysql.sh) 配置每日定时备份。
 4. 为对应租户套餐添加「沥青站 MES」及所需菜单和按钮，再向真实用户分配角色。设备账号仅授予 asphaltmes:device:ingest，且不需要工作台权限。普通岗位需要 asphaltmes:workbench:view 才能打开工作台。现有数据范围以租户为界，工作台操作通过按钮/API 权限分岗。
 
 | 岗位 | 作业权限 |
@@ -37,7 +37,7 @@
 | 收料与盘点 | asphaltmes:stock:write |
 | 采集账号 | asphaltmes:device:ingest，同时绑定本租户设备 |
 
-设备账号需先在本租户建立，并通过 RuoYi 客户端和认证取得 token。由管理员核查对应用户和设备的归属，使用参数化 SQL 向 asphalt_mes_device_access 写入 tenant_id、facility_id、user_id。停用采集时撤销对应设备绑定及账号授权。设备绑定以生产线为范围，共享地磅网关按其服务的生产线分别授权。
+设备账号需先在本租户建立，并通过 RuoYi 客户端和认证取得 token。管理员可在前端「沥青站 MES → 档案与站务 → 设备采集账号绑定」中直接完成生产线与设备账号的绑定/解绑（也可通过参数化 SQL 维护 `asphalt_mes_device_access`）。停用采集时及时解绑对应设备并停用账号。设备绑定以生产线为范围，共享地磅网关按其服务的生产线分别授权。
 
 ## 网关接口
 
