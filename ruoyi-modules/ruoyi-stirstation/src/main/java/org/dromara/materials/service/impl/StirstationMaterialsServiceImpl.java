@@ -115,8 +115,24 @@ public class StirstationMaterialsServiceImpl implements IStirstationMaterialsSer
     /**
      * 保存前的数据校验
      */
-    private void validEntityBeforeSave(StirstationMaterials entity){
-        //TODO 做一些数据校验,如唯一约束
+    private void validEntityBeforeSave(StirstationMaterials entity) {
+        if (StringUtils.isBlank(entity.getMaterialsName())) {
+            throw new ServiceException("原料名称不能为空");
+        }
+        LambdaQueryWrapper<StirstationMaterials> lqw = Wrappers.lambdaQuery();
+        lqw.eq(StirstationMaterials::getMaterialsName, entity.getMaterialsName().strip());
+        if (StringUtils.isNotBlank(entity.getSpecificationType())) {
+            lqw.eq(StirstationMaterials::getSpecificationType, entity.getSpecificationType().strip());
+        } else {
+            lqw.and(w -> w.isNull(StirstationMaterials::getSpecificationType)
+                .or().eq(StirstationMaterials::getSpecificationType, ""));
+        }
+        if (entity.getId() != null) {
+            lqw.ne(StirstationMaterials::getId, entity.getId());
+        }
+        if (baseMapper.selectCount(lqw) > 0) {
+            throw new ServiceException("同站点已存在相同名称与规格的原料档案");
+        }
     }
 
     /**

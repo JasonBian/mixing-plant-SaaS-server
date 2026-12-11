@@ -112,8 +112,18 @@ public class StirstationHybridmateriaServiceImpl implements IStirstationHybridma
     /**
      * 保存前的数据校验
      */
-    private void validEntityBeforeSave(StirstationHybridmateria entity){
-        //TODO 做一些数据校验,如唯一约束
+    private void validEntityBeforeSave(StirstationHybridmateria entity) {
+        if (StringUtils.isBlank(entity.getHybridmateriaName())) {
+            throw new ServiceException("混合料名称不能为空");
+        }
+        LambdaQueryWrapper<StirstationHybridmateria> lqw = Wrappers.lambdaQuery();
+        lqw.eq(StirstationHybridmateria::getHybridmateriaName, entity.getHybridmateriaName().strip());
+        if (entity.getId() != null) {
+            lqw.ne(StirstationHybridmateria::getId, entity.getId());
+        }
+        if (baseMapper.selectCount(lqw) > 0) {
+            throw new ServiceException("同站点已存在同名混合料档案");
+        }
     }
 
     /**

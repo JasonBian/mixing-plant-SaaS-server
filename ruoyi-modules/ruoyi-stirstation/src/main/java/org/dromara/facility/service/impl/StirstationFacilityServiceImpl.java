@@ -115,8 +115,28 @@ public class StirstationFacilityServiceImpl implements IStirstationFacilityServi
     /**
      * 保存前的数据校验
      */
-    private void validEntityBeforeSave(StirstationFacility entity){
-        //TODO 做一些数据校验,如唯一约束
+    private void validEntityBeforeSave(StirstationFacility entity) {
+        if (StringUtils.isBlank(entity.getFacilityName())) {
+            throw new ServiceException("设备名称不能为空");
+        }
+        LambdaQueryWrapper<StirstationFacility> nameQuery = Wrappers.lambdaQuery();
+        nameQuery.eq(StirstationFacility::getFacilityName, entity.getFacilityName().strip());
+        if (entity.getId() != null) {
+            nameQuery.ne(StirstationFacility::getId, entity.getId());
+        }
+        if (baseMapper.selectCount(nameQuery) > 0) {
+            throw new ServiceException("同站点已存在同名设备档案");
+        }
+        if (StringUtils.isNotBlank(entity.getFacilityNumber())) {
+            LambdaQueryWrapper<StirstationFacility> numberQuery = Wrappers.lambdaQuery();
+            numberQuery.eq(StirstationFacility::getFacilityNumber, entity.getFacilityNumber().strip());
+            if (entity.getId() != null) {
+                numberQuery.ne(StirstationFacility::getId, entity.getId());
+            }
+            if (baseMapper.selectCount(numberQuery) > 0) {
+                throw new ServiceException("同站点已存在相同设备编号");
+            }
+        }
     }
 
     /**

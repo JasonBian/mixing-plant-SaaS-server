@@ -115,7 +115,12 @@ def main():
     batch = call(task_path + "/batches", ops, {"eventId": "station:" + SUFFIX + ":batch", "batchNo": "P1",
         "producedAt": current().isoformat(), "outputKg": 1000, "temperature": 155,
         "readings": [{"bin":"AGG","actualKg":950}, {"bin":"BINDER","actualKg":50}]})["id"]
-    call(task_path + "/batches/" + batch + "/inspect", ops, {"result":"PASS","sampleNo":"S1","reportNo":"R1","note":"验收"})
+    call(task_path + "/batches/" + batch + "/inspect", ops, {
+        "result": "PASS", "sampleNo": "S1", "reportNo": "R1", "note": "验收",
+        "attachmentUrl": "https://example.invalid/reports/R1.pdf"
+    })
+    assert any(row["id"] == batch and row.get("attachment_url") == "https://example.invalid/reports/R1.pdf"
+               for row in call(task_path + "/batches", ops)["rows"])
     call(ticket_path + "/release", ops, {"batchIds": [batch]})
     assert call(f"{STATION}/tickets/OUT/{ticket}/print", ops, {})["issueNo"] == 1
     assert call(ticket_path, ops)["printIssueCount"] == 1
@@ -146,7 +151,32 @@ def main():
     for kind in ("PROGRESS", "PLAN", "SALES", "SHIFT_OUTPUT", "SHIFT_SHIPMENT", "MATERIAL", "BALANCE"):
         assert report(kind), kind
     assert call(f"{STATION}/reports/FREIGHT?from={today}&to={today}", reader)["total"] == 0
-    print("PASS: archives, inbound scale/replay, atomic inventory receipt, print issue/reprint audit, order review, transfer, dispatch, return limits, stocktake, all 12 station reports.")
+
+    # v2 验收：站点参数配置、原料储罐阈值、设备账号绑定管理及告警中心
+    orig_cfg = call(MES + "/station-config", ops)
+    updated_cfg = call(MES + "/station-config", ops, {"shiftMode": "TWO_SHIFT_08_20", "allowNegativeStock": True}, method="PUT")
+    assert updated_cfg["shiftMode"] == "TWO_SHIFT_08_20"
+    call(MES + "/station-config", ops, {
+        "shiftMode": orig_cfg.get("shiftMode", "THREE_SHIFT"),
+        "allowNegativeStock": bool(orig_cfg.get("allowNegativeStock", True))
+    }, method="PUT")
+
+    call(f"{MES}/material-thresholds/{aggregate}", ops, {"siloName": "1号冷料仓", "minKg": 100.0}, method="PUT")
+    thresholds = call(MES + "/material-thresholds", ops)
+    assert any(str(row["material_id"]) == str(aggregate) and row.get("silo_name") == "1号冷料仓" for row in thresholds)
+
+    tenant_users = call(MES + "/device-access/users", ops)
+    assert tenant_users
+    device_access_rows = call(MES + "/device-access", ops)
+    assert any(str(row["facility_id"]) == str(facility1) for row in device_access_rows)
+
+    open_count = call(MES + "/alerts/open-count", ops)["count"]
+    alerts_page = call(MES + "/alerts?status=OPEN", ops)
+    assert isinstance(open_count, int) and "rows" in alerts_page
+    if alerts_page["rows"]:
+        call(f"{MES}/alerts/{alerts_page['rows'][0]['id']}/ack", ops, {"note": "自动化回归确认"})
+
+    print("PASS: archives, inbound scale/replay, atomic inventory receipt, print issue/reprint audit, order review, transfer, dispatch, return limits, stocktake, all 12 station reports, v2 config/thresholds/device-access/alerts.")
 
 
 if __name__ == "__main__":
